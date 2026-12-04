@@ -16,7 +16,24 @@ export class RevisionSessionMarksSettingTab extends PluginSettingTab {
 			{ name: 'Baseline name (Pro)', desc: 'Name used by the named baseline and folder commands. One name can be used for several notes.', control: { type: 'text', key: 'baselineName', defaultValue: 'First draft' } },
 			{ name: 'Author label (Pro)', desc: 'Optional label in a CriticMarkup comment. Maximum 80 characters.', control: { type: 'text', key: 'author', defaultValue: '' } },
 			{ name: 'Change summary (Pro)', desc: 'Add the number of addition, deletion and substitution marks in a comment.', control: { type: 'toggle', key: 'includeSummary', defaultValue: false } },
-			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'revision-session-marks', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{
+				name: 'Pro catalog value',
+				visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch',
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					renderProValueCard(setting.settingEl, {
+						pluginId: 'revision-session-marks',
+						surface: 'settings',
+						detail: PRO_UI.proSummary,
+						proFeatures: [
+							'Save named baselines across multiple notes and compare whole folders',
+							'Add custom author labels to CriticMarkup review comments',
+							'Include automatic addition, deletion, and substitution counts in summaries',
+						],
+					});
+				},
+			},
+			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 		];
 	}
 	/** The last Pro notice of this tab. A second notice does not show while it is open. */
