@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeReview, restoreReview, tokenize, validateProse } from '../src/review';
-import { loadState } from '../src/state';
+import { assertMatch, folderOf, loadState } from '../src/state';
 
 describe('Review invariants', () => {
 	it('tokenizes Greek, combining marks, numbers and exact whitespace', () => {
@@ -36,5 +36,20 @@ describe('Review invariants', () => {
 		expect(loadState({ settings: { author: 3 }, session: { path: 'A.md', text: 'text', ctime: 1 }, named: [null, {}, 4] }).session?.invalid).toBe(true);
 		expect(loadState({ session: { path: 'A.md', text: 'text', ctime: 'wrong' } }).session).toBeNull();
 		expect(loadState(null).named).toEqual([]);
+		expect(loadState({ settings: [], session: { path: '.md', text: 'text', ctime: 1, invalid: false } }).session).toBeNull();
+		expect(loadState({ session: { path: 'Upper.MD', text: 'text', ctime: 1, invalid: false } }).session?.path).toBe('Upper.MD');
+	});
+	it('guards NaN/Infinity options, null inputs, and Windows folder paths', () => {
+		expect(tokenize(null as never)).toEqual([]);
+		expect(restoreReview(null as never, true)).toBe('');
+		expect(() => validateProse(null as never, 'baseline')).toThrow('expected plain prose text');
+		const review = makeReview('We go.', 'We stay.', { timeout: Number.NaN, maxEditLength: Number.POSITIVE_INFINITY });
+		expect(restoreReview(review.text, true)).toBe('We stay.');
+		expect(restoreReview(review.text, false)).toBe('We go.');
+		expect(makeReview('We go.', 'We stay.', null as never).changed).toBe(true);
+		expect(folderOf('drafts\\chapter1\\scene.md')).toBe('drafts/chapter1');
+		expect(folderOf('root.md')).toBe('');
+		expect(folderOf(null as never)).toBe('');
+		expect(() => assertMatch({ path: 'A.md', text: 'hi', ctime: 1, invalid: false, name: '' }, { path: 'A.md', ctime: Number.NaN })).toThrow('Baseline file does not match');
 	});
 });

@@ -21,14 +21,14 @@ export interface StoredState {
 export const DEFAULT_SETTINGS: RevisionSettings = { baselineName: 'First draft', author: '', includeSummary: false };
 
 function baseline(value: unknown): Baseline | null {
-	if (!value || typeof value !== 'object') return null;
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
 	const v = value as Partial<Baseline>;
-	if (typeof v.path !== 'string' || !v.path.endsWith('.md') || typeof v.text !== 'string' || typeof v.ctime !== 'number' || !Number.isFinite(v.ctime) || new TextEncoder().encode(v.text).length > MAX_BYTES) return null;
+	if (typeof v.path !== 'string' || !/\.md$/i.test(v.path) || v.path.length <= 3 || typeof v.text !== 'string' || typeof v.ctime !== 'number' || !Number.isFinite(v.ctime) || new TextEncoder().encode(v.text).length > MAX_BYTES) return null;
 	return { path: v.path, text: v.text, ctime: v.ctime, invalid: v.invalid !== false, name: typeof v.name === 'string' ? v.name.slice(0, 80) : '' };
 }
 export function loadState(value: unknown): StoredState {
-	const v = value && typeof value === 'object' ? value as Partial<StoredState> : {};
-	const s = v.settings ?? DEFAULT_SETTINGS;
+	const v = value && typeof value === 'object' && !Array.isArray(value) ? value as Partial<StoredState> : {};
+	const s = v.settings && typeof v.settings === 'object' && !Array.isArray(v.settings) ? v.settings : DEFAULT_SETTINGS;
 	return {
 		version: 1,
 		settings: {
@@ -41,9 +41,11 @@ export function loadState(value: unknown): StoredState {
 	};
 }
 export function assertMatch(b: Baseline, file: { path: string; ctime: number } | null): void {
-	if (!file || b.invalid || b.path !== file.path || b.ctime !== file.ctime) throw new Error('Baseline file does not match. Open the original note. Renamed or deleted baselines cannot be reassigned.');
+	if (!b || !file || !Number.isFinite(file.ctime) || b.invalid || b.path !== file.path || b.ctime !== file.ctime) throw new Error('Baseline file does not match. Open the original note. Renamed or deleted baselines cannot be reassigned.');
 }
 export function folderOf(path: string): string {
-	const slash = path.lastIndexOf('/');
-	return slash < 0 ? '' : path.slice(0, slash);
+	if (typeof path !== 'string' || !path) return '';
+	const normalized = path.replace(/\\/g, '/');
+	const slash = normalized.lastIndexOf('/');
+	return slash < 0 ? '' : normalized.slice(0, slash);
 }

@@ -20,10 +20,12 @@ export interface Review {
 
 /** Keep word runs and whitespace intact. Do not normalize Unicode or line ends. */
 export function tokenize(text: string): string[] {
+	if (typeof text !== 'string' || !text) return [];
 	return text.match(/[\p{L}\p{M}\p{N}]+|\s+|[^\p{L}\p{M}\p{N}\s]/gu) ?? [];
 }
 
 export function validateProse(text: string, input: string): void {
+	if (typeof text !== 'string') throw new Error(`Unsupported ${input}: expected plain prose text.`);
 	if (new TextEncoder().encode(text).length > MAX_BYTES) throw new Error(`${input} exceeds the 100 KB input limit.`);
 	const rules: [RegExp, string][] = [
 		[/\{(?:\+\+|--|~~|>>|==)/u, 'existing CriticMarkup'],
@@ -43,6 +45,7 @@ export function validateProse(text: string, input: string): void {
 
 /** Interpret the generated subset of CriticMarkup. Comments do not change either input. */
 export function restoreReview(text: string, accept: boolean): string {
+	if (typeof text !== 'string' || !text) return '';
 	return text.replace(/\{\+\+([\s\S]*?)\+\+\}|\{--([\s\S]*?)--\}|\{~~([\s\S]*?)~>([\s\S]*?)~~\}|\{>>([\s\S]*?)<<\}/gu,
 		(_match: string, add: string | undefined, del: string | undefined, old: string | undefined, next: string | undefined) => {
 			if (add !== undefined) return accept ? add : '';
@@ -57,12 +60,15 @@ export function makeReview(baseline: string, final: string, options: ReviewOptio
 	const started = performance.now();
 	validateProse(baseline, 'baseline');
 	validateProse(final, 'final input');
-	const author = options.author?.trim() ?? '';
+	const opts = options && typeof options === 'object' ? options : {};
+	const author = typeof opts.author === 'string' ? opts.author.trim() : '';
 	if (author.length > 80 || /[{}\r\n<>]/u.test(author)) throw new Error('Author label must have 80 characters or less and no braces, angle brackets or line ends.');
 	const counts = { additions: 0, deletions: 0, substitutions: 0 };
 	if (baseline === final) return { text: final, ...counts, changed: false };
-	const timeout = Math.min(TIMEOUT_MS, Math.max(0, options.timeout ?? TIMEOUT_MS));
-	const maxEditLength = Math.min(MAX_EDITS, Math.max(0, options.maxEditLength ?? MAX_EDITS));
+	const rawTimeout = typeof opts.timeout === 'number' && Number.isFinite(opts.timeout) ? opts.timeout : TIMEOUT_MS;
+	const rawMaxEdits = typeof opts.maxEditLength === 'number' && Number.isFinite(opts.maxEditLength) ? opts.maxEditLength : MAX_EDITS;
+	const timeout = Math.min(TIMEOUT_MS, Math.max(0, rawTimeout));
+	const maxEditLength = Math.min(MAX_EDITS, Math.max(0, rawMaxEdits));
 	const before = tokenize(baseline);
 	const after = tokenize(final);
 	const remaining = timeout - (performance.now() - started);
@@ -84,8 +90,8 @@ export function makeReview(baseline: string, final: string, options: ReviewOptio
 			counts.additions++;
 		} else text += value;
 	}
-	if (author || options.summary) {
-		const label = [author ? `Author: ${author}` : '', options.summary ? `Changes: ${counts.additions} additions, ${counts.deletions} deletions, ${counts.substitutions} substitutions` : ''].filter(Boolean).join('; ');
+	if (author || opts.summary) {
+		const label = [author ? `Author: ${author}` : '', opts.summary ? `Changes: ${counts.additions} additions, ${counts.deletions} deletions, ${counts.substitutions} substitutions` : ''].filter(Boolean).join('; ');
 		text = `{>>${label}<<}${text}`;
 	}
 	if (restoreReview(text, true) !== final || restoreReview(text, false) !== baseline) throw new Error('Restore check failed. Baseline kept. No review file.');

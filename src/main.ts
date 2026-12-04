@@ -15,13 +15,16 @@ export default class RevisionSessionMarksPlugin extends Plugin {
 	pro: SponsorsManager | null = null;
 	lastMessage = '';
 	private busy = false;
+	private unloaded = false;
 	private tab: RevisionSessionMarksSettingTab | null = null;
 	private modal: ReviewModal | SessionModal | null = null;
 
 	async onload(): Promise<void> {
+		this.unloaded = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		await this.loadSettings();
+		if (this.unloaded) return;
 		const pro = createGitHubSponsors(this.app, this.manifest.id, SPONSORS, this);
 		pro.init();
 		this.pro = pro;
@@ -42,12 +45,20 @@ export default class RevisionSessionMarksPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on('rename', (_file, oldPath) => { void this.invalidate(oldPath); }));
 		this.registerEvent(this.app.vault.on('delete', (file) => { void this.invalidate(file.path); }));
 		this.app.workspace.onLayoutReady(() => {
+			if (this.unloaded) return;
 			void pro.refresh();
-			this.registerInterval(window.setInterval(() => void pro.refresh(), 6 * 60 * 60 * 1000));
+			this.registerInterval(window.setInterval(() => { if (!this.unloaded) void pro.refresh(); }, 6 * 60 * 60 * 1000));
 		});
 	}
 
-	onunload(): void { resetPro(); }
+	onunload(): void {
+		this.unloaded = true;
+		this.modal?.close();
+		this.modal = null;
+		this.tab = null;
+		this.pro = null;
+		resetPro();
+	}
 
 	/** proLead marks a Pro command: a free user gets the shared Pro notice and the action does not run. */
 	private addEditorCommand(id: string, name: string, action: (file: TFile, text: string) => Promise<unknown>, proLead?: string): void {
@@ -97,7 +108,7 @@ export default class RevisionSessionMarksPlugin extends Plugin {
 
 	private capture(file: TFile, text: string, name = ''): Baseline {
 		if (this.app.vault.getAbstractFileByPath(file.path) !== file) throw new Error('Start requires a note in this vault.');
-		if (file.extension !== 'md') throw new Error('Start requires a Markdown file with plain prose.');
+		if (typeof file.extension !== 'string' || file.extension.toLowerCase() !== 'md') throw new Error('Start requires a Markdown file with plain prose.');
 		validateProse(text, 'baseline');
 		return { path: file.path, text, ctime: file.stat.ctime, invalid: false, name };
 	}
@@ -237,7 +248,8 @@ export default class RevisionSessionMarksPlugin extends Plugin {
 	}
 
 	private async writeReview(file: TFile, review: Review): Promise<TFile> {
-		const base = normalizePath(`${file.path.slice(0, -3)} review`);
+		const stem = file.path.replace(/\.md$/i, '');
+		const base = normalizePath(`${stem} review`);
 		for (let n = 1; n <= 1000; n++) {
 			const path = `${base}${n === 1 ? '' : ` ${n}`}.md`;
 			if (!this.app.vault.getAbstractFileByPath(path)) return this.app.vault.create(path, review.text);
@@ -246,7 +258,12 @@ export default class RevisionSessionMarksPlugin extends Plugin {
 	}
 
 	private async invalidate(path: string): Promise<void> {
-		const affected = (b: Baseline) => b.path === path || b.path.startsWith(`${path}/`);
+		if (this.unloaded || typeof path !== 'string' || !path) return;
+		const cleanPath = path.replace(/\\/g, '/').replace(/\/+$/g, '');
+		const affected = (b: Baseline) => {
+			const bPath = b.path.replace(/\\/g, '/');
+			return bPath === cleanPath || bPath.startsWith(`${cleanPath}/`);
+		};
 		const baselines = [this.state.session, ...this.state.named];
 		if (!baselines.some((b) => b && affected(b))) return;
 		// Mark immediately so a stop cannot race a rename or deletion.
